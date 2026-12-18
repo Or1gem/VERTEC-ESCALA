@@ -5,12 +5,45 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VERTEC-ESCALA — Gerador de Escalas</title>
 <link rel="stylesheet" href="style.css">
+<script>
+  /* Evita "flash" da tela de login quando o usuário já está autenticado */
+  try {
+    if (sessionStorage.getItem('vertec_auth') === '1') {
+      document.documentElement.classList.add('auth-ok');
+    }
+  } catch (e) {}
+</script>
 </head>
 <body>
+
+<!-- ===================== TELA DE LOGIN ===================== -->
+<div class="login-screen" id="login-screen">
+  <div class="login-card">
+    <div class="login-logo">V</div>
+    <h1 class="login-title">VERTEC ESCALA</h1>
+    <p class="login-sub">Sistema restrito — informe suas credenciais</p>
+
+    <form id="login-form" autocomplete="off">
+      <label class="login-field">
+        <span>Usuário</span>
+        <input type="text" id="login-user" autocomplete="off" required>
+      </label>
+      <label class="login-field">
+        <span>Senha</span>
+        <input type="password" id="login-pass" autocomplete="off" required>
+      </label>
+      <div class="login-msg" id="login-msg"></div>
+      <button type="submit" class="login-btn" id="btn-login">Entrar</button>
+    </form>
+
+    <p class="login-hint">Por segurança, a sessão expira ao fechar o navegador.</p>
+  </div>
+</div>
 
 <div class="app">
   <header class="app-header">
     <h1>ESCALA 5X2</h1>
+    <button id="btn-logout" class="btn-logout" title="Sair do sistema">Sair</button>
   </header>
 
   <main>
@@ -157,5 +190,57 @@
 <script src="gerador.js"></script>
 <script src="dimensionamento.js"></script>
 <script src="app.js"></script>
+
+<!-- ============================================================
+     AUTENTICAÇÃO — script independente (não mexe no app.js)
+     Para trocar usuário/senha, edite as duas linhas abaixo.
+     ============================================================ -->
+<script>
+(function(){
+  'use strict';
+
+  var AUTH_USER = 'vertec2026';
+  var AUTH_PASS = 'vertec2026';
+
+  var form   = document.getElementById('login-form');
+  var msg    = document.getElementById('login-msg');
+  var userIn = document.getElementById('login-user');
+  var passIn = document.getElementById('login-pass');
+  var btnOut = document.getElementById('btn-logout');
+
+  if (form) {
+    form.addEventListener('submit', function(ev){
+      ev.preventDefault();
+      var u = userIn.value.trim();
+      var p = passIn.value;
+      msg.textContent = '';
+
+      if (u === AUTH_USER && p === AUTH_PASS) {
+        try { sessionStorage.setItem('vertec_auth', '1'); } catch(e){}
+        document.documentElement.classList.add('auth-ok');
+        userIn.value = '';
+        passIn.value = '';
+      } else {
+        msg.textContent = 'Usuário ou senha incorretos.';
+        passIn.focus();
+      }
+    });
+  }
+
+  if (btnOut) {
+    btnOut.addEventListener('click', function(){
+      if (!confirm('Deseja sair do sistema?')) return;
+      try { sessionStorage.removeItem('vertec_auth'); } catch(e){}
+      document.documentElement.classList.remove('auth-ok');
+      location.reload();
+    });
+  }
+
+  // Foca o campo de usuário ao carregar (se não estiver logado)
+  if (!document.documentElement.classList.contains('auth-ok') && userIn) {
+    setTimeout(function(){ userIn.focus(); }, 80);
+  }
+})();
+</script>
 </body>
 </html>
