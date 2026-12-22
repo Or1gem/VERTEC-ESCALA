@@ -1,465 +1,209 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR" class="auth-ok">
 
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
   <title>VERTEC ESCALA — Gerador de Escalas</title>
-
   <link rel="stylesheet" href="style.css">
 
-  <!-- PROTEÇÃO DE ACESSO -->
   <script>
   (function () {
     'use strict';
-
     try {
       if (sessionStorage.getItem('vertec_auth') !== '1') {
         window.location.replace('login.html');
         return;
       }
-
       document.documentElement.classList.add('auth-ok');
-
     } catch (e) {
       window.location.replace('login.html');
     }
   })();
   </script>
 
-  <style>
-    /* Evita exibir a tela antes da verificação de acesso. */
-    html:not(.auth-ok) body {
-      visibility: hidden;
-    }
-  </style>
+  <style> html:not(.auth-ok) body { visibility: hidden; } </style>
 </head>
 
 <body>
 
   <div class="app">
-
     <header class="app-header">
       <h1>ESCALA 5X2</h1>
-
     </header>
 
     <main>
 
       <!-- EMPRESA -->
       <section class="card">
-
         <h2>Empresa</h2>
-
         <div class="form-row">
-
           <label>
             Nome da empresa
-            <input
-              type="text"
-              id="empresa-nome"
-              placeholder="Ex: Supermercado Frota"
-              maxlength="80"
-              autocomplete="off"
-            >
+            <input type="text" id="empresa-nome" placeholder="Ex: Supermercado Frota" maxlength="80" autocomplete="off">
           </label>
-
           <label>
             CNPJ
-            <input
-              type="text"
-              id="empresa-cnpj"
-              placeholder="00.000.000/0000-00"
-              maxlength="18"
-              autocomplete="off"
-            >
+            <input type="text" id="empresa-cnpj" placeholder="00.000.000/0000-00" maxlength="18" autocomplete="off">
           </label>
-
         </div>
-
         <div class="msg" id="empresa-msg"></div>
-
       </section>
-
 
       <!-- FUNCIONÁRIOS -->
       <section class="card">
-
         <h2>Funcionários</h2>
-
         <div class="func-add">
-
-          <input
-            type="text"
-            id="func-nome"
-            placeholder="Nome do funcionário"
-            maxlength="60"
-            autocomplete="off"
-          >
-
-          <button
-            id="btn-add-func"
-            class="btn-primary"
-            type="button"
-          >
-            Adicionar
-          </button>
-
+          <input type="text" id="func-nome" placeholder="Nome do funcionário" maxlength="60" autocomplete="off">
+          <button id="btn-add-func" class="btn-primary" type="button">Adicionar</button>
         </div>
-
         <div class="msg" id="func-msg"></div>
-
         <ul class="func-list" id="func-list"></ul>
-
       </section>
 
-
-      <!-- CONFIGURAÇÃO DA ESCALA -->
+      <!-- CONFIGURAÇÃO -->
       <section class="card">
-
         <h2>
           Configuração da escala
-
-          <button
-            class="help-btn"
-            data-help="config-hint"
-            aria-label="Ajuda sobre a configuração"
-            type="button"
-          >
-            ?
-          </button>
+          <button class="help-btn" data-help="config-hint" aria-label="Ajuda" type="button">?</button>
         </h2>
 
         <div class="form-row">
-
           <label>
-            Mês
-            <select id="cfg-mes"></select>
+            Data de início do período
+            <input type="date" id="cfg-inicio">
           </label>
 
           <label>
-            Ano
-            <input
-              type="number"
-              id="cfg-ano"
-              min="2020"
-              max="2100"
-              value="2026"
-              autocomplete="off"
-            >
-          </label>
-
-          <label>
-            Data de início
-            <input
-              type="date"
-              id="cfg-inicio"
-            >
+            Data de fim do período
+            <input type="date" id="cfg-fim">
           </label>
 
           <label>
             Padrão de folgas
-
             <select id="cfg-padrao">
-              <option value="consecutivas">
-                Padrão (2 dias seguidos)
-              </option>
-
-              <option value="alternadas">
-                Alternadas (2 dias não seguidos)
-              </option>
+              <option value="consecutivas">Padrão (2 dias seguidos)</option>
+              <option value="alternadas">Alternadas (2 dias não seguidos)</option>
             </select>
-
           </label>
 
           <label>
             Mínimo de funcionários
-
-            <input
-              type="number"
-              id="cfg-minimo"
-              min="1"
-              value="1"
-              autocomplete="off"
-            >
+            <input type="number" id="cfg-minimo" min="1" value="1" autocomplete="off">
           </label>
 
+          <label style="flex-direction:row; align-items:center; gap:8px; text-transform:none; font-weight:500; font-size:.88rem; color:var(--text); padding-top:22px;">
+            <input type="checkbox" id="cfg-domingo-fixo" style="width:auto; padding:0;">
+            Fixar folga no domingo
+          </label>
         </div>
 
         <div class="msg" id="config-msg"></div>
-
         <div class="hint" id="config-hint" hidden></div>
-
       </section>
-
 
       <!-- AÇÕES -->
       <div class="actions">
-
-        <button
-          id="btn-gerar"
-          class="btn-primary"
-          type="button"
-        >
-          Gerar escala
-        </button>
-
-        <button id="btn-excel" disabled type="button">
-          📊 Exportar Excel
-        </button>
-
-        <button id="btn-pdf" disabled type="button">
-          📄 Exportar PDF
-        </button>
-
+        <button id="btn-gerar" class="btn-primary" type="button">Gerar escala</button>
+        <button id="btn-excel" disabled type="button">📊 Exportar Excel</button>
+        <button id="btn-pdf" disabled type="button">📄 Exportar PDF</button>
       </div>
 
-
-      <!-- ESCALA GERADA -->
+      <!-- ESCALA -->
       <section class="card" id="sec-escala" hidden>
-
         <h2>
           Escala gerada
-
-          <button
-            class="help-btn"
-            data-help-text="Clique em qualquer célula T/F para ajustar manualmente. As alterações são salvas automaticamente. Pressione Ctrl+P para imprimir rapidamente."
-            aria-label="Ajuda sobre a escala"
-            type="button"
-          >
-            ?
-          </button>
+          <button class="help-btn" data-help-text="Clique em qualquer célula T/F para ajustar manualmente. As alterações são salvas automaticamente." aria-label="Ajuda" type="button">?</button>
         </h2>
 
         <div class="msg" id="escala-msg"></div>
-
         <div id="escala-info" class="info-bar"></div>
 
         <div class="escala-toolbar">
-
-          <button
-            id="btn-print-escala"
-            class="btn-print"
-            disabled
-            title="Imprimir apenas o quadro de escala (A4 paisagem, 1 página)"
-            type="button"
-          >
-            🖨️ Imprimir Escala
-          </button>
-
-          <button
-            id="btn-print-completo"
-            class="btn-print"
-            disabled
-            title="Imprimir documento completo com declaração e assinaturas"
-            type="button"
-          >
-            📋 Imprimir Documento Completo
-          </button>
-
+          <button id="btn-print-escala" class="btn-print" disabled type="button">🖨️ Imprimir Escala</button>
+          <button id="btn-print-completo" class="btn-print" disabled type="button">📋 Imprimir Documento Completo</button>
         </div>
 
         <div id="escala-tabela"></div>
 
         <div class="actions">
-
-          <button
-            id="btn-confirmar"
-            class="btn-success"
-            disabled
-            type="button"
-          >
-            Confirmar escala
-          </button>
-
-          <button id="btn-descartar" type="button">
-            Descartar
-          </button>
-
+          <button id="btn-confirmar" class="btn-success" disabled type="button">Confirmar escala</button>
+          <button id="btn-descartar" type="button">Descartar</button>
         </div>
-
       </section>
-
 
       <!-- DIMENSIONAMENTO -->
       <section class="card" id="sec-dimensionamento">
-
         <h2>
           Dimensionamento de Funcionários
-
-          <button
-            class="help-btn"
-            data-help-text="Analisa se a quantidade de funcionários atende ao mínimo diário em 5x2 e simula quantos funcionários seriam necessários. Usa o mínimo por dia e o padrão definidos na seção de configuração."
-            aria-label="Ajuda sobre dimensionamento"
-            type="button"
-          >
-            ?
-          </button>
+          <button class="help-btn" data-help-text="Analisa se a quantidade de funcionários atende ao mínimo diário em 5x2 e simula quantos funcionários seriam necessários. Usa o mínimo por dia, o padrão e a data de início definidos na seção de configuração." aria-label="Ajuda sobre dimensionamento" type="button">?</button>
         </h2>
 
         <div class="actions">
-
-          <button
-            id="btn-dimensionar"
-            class="btn-primary"
-            type="button"
-          >
-            📊 Analisar dimensionamento
-          </button>
-
+          <button id="btn-dimensionar" class="btn-primary" type="button">📊 Analisar dimensionamento</button>
         </div>
 
         <div class="msg" id="dimensionamento-msg"></div>
-
         <div id="dimensionamento-resultado"></div>
-
       </section>
-
 
       <!-- HISTÓRICO -->
       <section class="card">
-
         <h2>Histórico de escalas</h2>
-
         <div id="historico-list"></div>
-
       </section>
-
 
       <!-- BACKUP -->
       <section class="card">
-
         <h2>Backup</h2>
-
         <div class="actions">
-
-          <button id="btn-export-json" type="button">
-            Exportar JSON
-          </button>
-
+          <button id="btn-export-json" type="button">Exportar JSON</button>
           <label class="btn-file">
             Importar JSON
-
-            <input
-              type="file"
-              id="input-json"
-              accept=".json"
-              hidden
-            >
+            <input type="file" id="input-json" accept=".json" hidden>
           </label>
-
-          <button
-            id="btn-reset"
-            class="btn-danger"
-            type="button"
-          >
-            Resetar tudo
-          </button>
-
+          <button id="btn-reset" class="btn-danger" type="button">Resetar tudo</button>
         </div>
-
       </section>
 
     </main>
-
   </div>
 
-
-  <!-- MODAL DE PRÉ-VISUALIZAÇÃO DE IMPRESSÃO -->
+  <!-- MODAL -->
   <div class="modal-overlay" id="print-modal" hidden>
-
     <div class="modal modal-lg">
-
       <div class="modal-header">
-
-        <h3 id="modal-title">
-          Pré-visualização da impressão
-        </h3>
-
-        <button
-          class="modal-close"
-          id="modal-close"
-          aria-label="Fechar"
-          type="button"
-        >
-          ✕
-        </button>
-
+        <h3 id="modal-title">Pré-visualização</h3>
+        <button class="modal-close" id="modal-close" aria-label="Fechar" type="button">✕</button>
       </div>
-
       <div class="modal-body">
-
-        <div
-          id="print-preview"
-          class="print-preview-page"
-        ></div>
-
+        <div id="print-preview" class="print-preview-page"></div>
       </div>
-
       <div class="modal-footer">
-
-        <button
-          class="btn-cancel"
-          id="modal-cancel"
-          type="button"
-        >
-          Cancelar
-        </button>
-
-        <button
-          class="btn-print-confirm"
-          id="modal-print-confirm"
-          type="button"
-        >
-          🖨️ Imprimir agora
-        </button>
-
+        <button class="btn-cancel" id="modal-cancel" type="button">Cancelar</button>
+        <button class="btn-print-confirm" id="modal-print-confirm" type="button">🖨️ Imprimir agora</button>
       </div>
-
     </div>
-
   </div>
 
-
-  <!-- ÁREA DE IMPRESSÃO -->
   <div id="print-area" class="print-area"></div>
 
-
-  <!-- ARQUIVOS PRINCIPAIS DO SISTEMA -->
   <script src="storage.js"></script>
   <script src="validacao.js"></script>
   <script src="gerador.js"></script>
   <script src="dimensionamento.js"></script>
   <script src="app.js"></script>
 
-
-  <!-- CONTROLE DE SAÍDA -->
   <script>
   (function () {
     'use strict';
-
     var btnOut = document.getElementById('btn-logout');
-
     if (!btnOut) return;
-
     btnOut.addEventListener('click', function () {
-
-      if (!confirm('Deseja sair do sistema?')) {
-        return;
-      }
-
-      try {
-        sessionStorage.removeItem('vertec_auth');
-      } catch (e) {
-        // Continua para o login mesmo se houver erro no armazenamento.
-      }
-
+      if (!confirm('Deseja sair do sistema?')) return;
+      try { sessionStorage.removeItem('vertec_auth'); } catch (e) {}
       window.location.replace('login.html');
-
     });
-
   })();
   </script>
 
