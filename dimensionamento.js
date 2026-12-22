@@ -1,23 +1,29 @@
-/* VERTEC ESCALA — Dimensionamento de Funcionários */
+/* VERTEC ESCALA — Dimensionamento de Funcionários
+   Suporta período por data de início e fim + folga fixa domingo */
 const Dimensionamento = (function(){
 
-  /* Simula o ciclo 5x2 de 7 dias para N funcionários.
-     Usa Gerador.distribuirPosicoes (já ótima) + Gerador.getOffPattern.
-     Se 'inicio' (YYYY-MM-DD) for informado, mapeia dia do ciclo → dia da semana. */
-  function simularCiclo(n, padrao, inicio){
+  const MS_DIA = 86400000;
+
+  function isoParaUTC(iso){
+    const p = String(iso).split('-').map(Number);
+    return Date.UTC(p[0], p[1]-1, p[2]);
+  }
+  function diferencaDias(a, b){ return Math.round((a - b) / MS_DIA); }
+
+  /* Simula o ciclo 5x2 de 7 dias para N funcionários. */
+  function simularCiclo(n, padrao, inicio, domingoFixo){
     if(n < 1) return null;
-    const positions = Gerador.distribuirPosicoes(n, padrao);
+
+    const positions = Gerador.distribuirPosicoes(n, padrao, domingoFixo);
     const offByPos = [];
-    for(let p = 0; p < 7; p++) offByPos.push(Gerador.getOffPattern(p, padrao));
+    for(let p = 0; p < 7; p++) offByPos.push(Gerador.getOffPattern(p, padrao, domingoFixo));
 
     let weekdayOfCycle = null;
     if(inicio){
-      const anchor = new Date(inicio + 'T00:00:00');
-      if(!isNaN(anchor.getTime())){
-        const anchorDow = anchor.getDay(); // 0=Dom .. 6=Sáb
-        weekdayOfCycle = [];
-        for(let d = 0; d < 7; d++) weekdayOfCycle.push((anchorDow + d) % 7);
-      }
+      const anchorUTC = isoParaUTC(inicio);
+      const anchorDow = new Date(anchorUTC).getUTCDay();
+      weekdayOfCycle = [];
+      for(let d = 0; d < 7; d++) weekdayOfCycle.push((anchorDow + d) % 7);
     }
 
     const dailyCounts = new Array(7).fill(0);
@@ -32,8 +38,7 @@ const Dimensionamento = (function(){
     return {
       n, positions, dailyCounts, weekdayOfCycle,
       minWorking: Math.min.apply(null, dailyCounts),
-      maxWorking: Math.max.apply(null, dailyCounts),
-      diasAbaixo: dailyCounts.filter(c => c < 0).length // preenchido depois
+      maxWorking: Math.max.apply(null, dailyCounts)
     };
   }
 
@@ -48,17 +53,15 @@ const Dimensionamento = (function(){
     const minimo = Math.max(1, Number(params.minimo) || 1);
     const padrao = params.padrao === 'alternadas' ? 'alternadas' : 'consecutivas';
     const inicio = params.inicio || null;
+    const domingoFixo = !!params.domingoFixo;
     const atual = funcionarios.length;
 
-    // Estimativa teórica: ceil(minimo * 7 / 5)
     const teorico = Math.ceil(minimo * 7 / 5);
     const adicionalTeorico = Math.max(0, teorico - atual);
 
-    // Simulação com a equipe atual
-    const simulacaoAtual = atual > 0 ? simularCiclo(atual, padrao, inicio) : null;
+    const simulacaoAtual = atual > 0 ? simularCiclo(atual, padrao, inicio, domingoFixo) : null;
     const atualAtende = !!(simulacaoAtual && simulacaoAtual.minWorking >= minimo);
 
-    // Busca a menor quantidade validada que atende em TODOS os dias
     let recomendado = null;
     let simulacaoRecomendado = null;
 
@@ -69,22 +72,20 @@ const Dimensionamento = (function(){
       const inicioBusca = Math.max(atual + 1, teorico);
       const limite = Math.max(inicioBusca + 30, 200);
       for(let n = inicioBusca; n <= limite; n++){
-        const sim = simularCiclo(n, padrao, inicio);
+        const sim = simularCiclo(n, padrao, inicio, domingoFixo);
         if(sim && sim.minWorking >= minimo){
           recomendado = n;
           simulacaoRecomendado = sim;
           break;
         }
       }
-      if(recomendado === null){ // fallback (não deveria ocorrer)
+      if(recomendado === null){
         recomendado = teorico;
-        simulacaoRecomendado = simularCiclo(teorico, padrao, inicio);
+        simulacaoRecomendado = simularCiclo(teorico, padrao, inicio, domingoFixo);
       }
     }
 
     const adicionalRecomendado = Math.max(0, recomendado - atual);
-
-    // Informações de falta por dia
     const diasFaltaAtual = simulacaoAtual ? contarDiasFalta(simulacaoAtual, minimo) : 7;
     const diasFaltaRec = simulacaoRecomendado ? contarDiasFalta(simulacaoRecomendado, minimo) : 7;
 
@@ -95,7 +96,7 @@ const Dimensionamento = (function(){
     });
 
     return {
-      ok: true, atual, minimo, padrao, inicio,
+      ok: true, atual, minimo, padrao, inicio, domingoFixo,
       teorico, adicionalTeorico,
       simulacaoAtual, atualAtende, diasFaltaAtual,
       recomendado, adicionalRecomendado,
