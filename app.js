@@ -4,9 +4,10 @@
 
   const DIAS = Gerador.DIAS_SEMANA;
   const MESES = Gerador.MESES;
+  const MESES_CURTO = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 
   let escalaAtual = null;
-  let dimensionamentoAtual = null; // último resultado da análise
+  let dimensionamentoAtual = null;
 
   /* ---------- Helpers ---------- */
   function $(id){ return document.getElementById(id); }
@@ -16,37 +17,22 @@
     }[c]));
   }
   function pad2(n){ return String(n).padStart(2,'0'); }
-  function fmtDate(d){
-    return pad2(d.getDate()) + '/' + pad2(d.getMonth()+1);
-  }
   function uid(prefix){
     return (prefix||'id') + '_' + Date.now() + '_' + Math.random().toString(36).slice(2,8);
   }
-
-  function getWeeks(ano, mes){
-    const diasNoMes = new Date(ano, mes, 0).getDate();
-    const firstDate = new Date(ano, mes-1, 1);
-    const dow = firstDate.getDay();
-    const mondayOffset = (dow + 6) % 7;
-    const firstMondayDay = 1 - mondayOffset;
-
-    const weeks = [];
-    let startDay = firstMondayDay;
-    while(true){
-      const days = [];
-      for(let i = 0; i < 7; i++){
-        const d = startDay + i;
-        days.push({
-          day: d,
-          inMonth: d >= 1 && d <= diasNoMes,
-          date: new Date(ano, mes-1, d)
-        });
-      }
-      if(days[0].day > diasNoMes) break;
-      weeks.push(days);
-      startDay += 7;
-    }
-    return weeks;
+  function fmtDataCurta(dt){
+    return pad2(dt.dia) + '/' + MESES_CURTO[dt.mes-1];
+  }
+  function fmtDataBR(iso){
+    if(!iso) return '—';
+    const p = String(iso).split('-');
+    if(p.length !== 3) return iso;
+    return p[2] + '/' + p[1] + '/' + p[0];
+  }
+  function agruparSemanas(datas){
+    const semanas = [];
+    for (let i = 0; i < datas.length; i += 7) semanas.push(datas.slice(i, i + 7));
+    return semanas;
   }
 
   /* ---------- EMPRESA ---------- */
@@ -142,45 +128,30 @@
   /* ---------- CONFIGURAÇÃO ---------- */
   function renderConfig(){
     const cfg = Storage.getConfig();
-    const selMes = $('cfg-mes');
-    if(!selMes.options.length){
-      selMes.innerHTML = MESES.map((m, i) =>
-        `<option value="${i+1}">${m}</option>`
-      ).join('');
-    }
-    selMes.value = String(cfg.mes || (new Date().getMonth()+1));
-    $('cfg-ano').value = cfg.ano || new Date().getFullYear();
-    if(cfg.inicio){
-      $('cfg-inicio').value = cfg.inicio;
-    } else {
-      const m = String(selMes.value).padStart(2,'0');
-      $('cfg-inicio').value = `${$('cfg-ano').value}-${m}-01`;
-    }
+    if(cfg.inicio) $('cfg-inicio').value = cfg.inicio;
+    if(cfg.fim) $('cfg-fim').value = cfg.fim;
     $('cfg-padrao').value = cfg.padrao || 'consecutivas';
     $('cfg-minimo').value = cfg.minimo || 1;
+    $('cfg-domingo-fixo').checked = !!cfg.domingoFixo;
     atualizarHintConfig();
   }
   function salvarConfig(){
     const cfg = {
-      mes: Number($('cfg-mes').value),
-      ano: Number($('cfg-ano').value),
       inicio: $('cfg-inicio').value,
+      fim: $('cfg-fim').value,
       padrao: $('cfg-padrao').value,
-      minimo: Number($('cfg-minimo').value) || 1
+      minimo: Number($('cfg-minimo').value) || 1,
+      domingoFixo: $('cfg-domingo-fixo').checked
     };
     Storage.setConfig(cfg);
     atualizarHintConfig();
     return cfg;
   }
   function bindConfig(){
-    ['cfg-mes','cfg-ano','cfg-inicio','cfg-padrao','cfg-minimo'].forEach(id => {
-      $(id).addEventListener('change', () => {
-        if((id === 'cfg-mes' || id === 'cfg-ano') && !$('cfg-inicio').value){
-          const m = String($('cfg-mes').value).padStart(2,'0');
-          $('cfg-inicio').value = `${$('cfg-ano').value}-${m}-01`;
-        }
-        salvarConfig();
-      });
+    ['cfg-inicio','cfg-fim','cfg-padrao','cfg-minimo','cfg-domingo-fixo'].forEach(id => {
+      const el = $(id);
+      if(!el) return;
+      el.addEventListener('change', salvarConfig);
     });
   }
   function atualizarHintConfig(){
@@ -203,16 +174,21 @@
     const msgCfg = $('config-msg');
     msgCfg.textContent = ''; msgCfg.className = 'msg';
 
-    const { erros, avisos } = Validacao.validarGeracao(cfg, funcionarios);
-    if(erros.length){
-      msgCfg.textContent = erros.join(' ');
+    const val = Gerador.validarParametros({
+      inicio: cfg.inicio, fim: cfg.fim,
+      padrao: cfg.padrao, minimo: cfg.minimo,
+      funcionarios
+    });
+    if(!val.valido){
+      msgCfg.textContent = val.erros.join(' ');
       msgCfg.className = 'msg error';
       return;
     }
 
     const res = Gerador.gerar({
-      ano: cfg.ano, mes: cfg.mes, inicio: cfg.inicio,
+      inicio: cfg.inicio, fim: cfg.fim,
       padrao: cfg.padrao, minimo: cfg.minimo,
+      domingoFixo: cfg.domingoFixo,
       funcionarios
     });
     if(!res.ok){
@@ -220,8 +196,9 @@
       msgCfg.className = 'msg error';
       return;
     }
-    if(avisos.length){
-      msgCfg.textContent = avisos.join(' ');
+
+    if(val.avisos.length){
+      msgCfg.textContent = val.avisos.join(' ');
       msgCfg.className = 'msg warn';
     }
 
@@ -252,10 +229,14 @@
     const info = $('escala-info');
     info.innerHTML =
       `<strong>${escapeHtml(emp.nome || 'Empresa')}</strong> — ` +
-      `${MESES[escalaAtual.mes-1]}/${escalaAtual.ano} — ` +
-      `Padrão: <strong>${escalaAtual.padrao === 'consecutivas' ? 'Consecutivas' : 'Alternadas'}</strong> — ` +
-      `Mínimo: <strong>${escalaAtual.minimo}</strong> — ` +
-      `Status: <strong>${escalaAtual.status === 'confirmada' ? 'Confirmada' : 'Rascunho'}</strong>`;
+      `Período: <strong>${fmtDataBR(escalaAtual.inicio)} a ${fmtDataBR(escalaAtual.fim)}</strong> — ` +
+      `Padrão: <strong>${escalaAtual.padrao === 'consecutivas' ? 'Consecutivas' : 'Alternadas'}</strong>` +
+      (escalaAtual.domingoFixo ? ' — <strong>Folga fixa domingo</strong>' : '') +
+      ` — Mínimo: <strong>${escalaAtual.minimo}</strong> — ` +
+      `Status: <strong>${escalaAtual.status === 'confirmada' ? 'Confirmada' : 'Rascunho'}</strong>` +
+      (escalaAtual.atendeMinimo
+        ? ' — <strong>Cobertura OK</strong>'
+        : ` — <strong>${escalaAtual.diasAbaixoMinimo} dia(s) abaixo do mínimo</strong>`);
 
     $('escala-tabela').innerHTML = renderEscalaTable(escalaAtual);
 
@@ -265,48 +246,39 @@
   }
 
   function renderEscalaTable(escala){
-    const weeks = getWeeks(escala.ano, escala.mes);
+    const semanas = agruparSemanas(escala.datas);
     let html = '';
 
-    weeks.forEach((week, wIdx) => {
-      const inMonth = week.filter(d => d.inMonth);
-      if(!inMonth.length) return;
-      const first = inMonth[0].date;
-      const last  = inMonth[inMonth.length-1].date;
-      const title = `Semana ${wIdx+1} — ${fmtDate(first)} a ${fmtDate(last)}`;
+    semanas.forEach((semana, sIdx) => {
+      const primeira = semana[0];
+      const ultima = semana[semana.length - 1];
+      const titulo = `Semana ${sIdx + 1} — ${fmtDataBR(primeira.iso)} a ${fmtDataBR(ultima.iso)}`;
 
       html += `<div class="week-block">`;
-      html += `<div class="week-title">${title}</div>`;
+      html += `<div class="week-title">${titulo}</div>`;
       html += `<div class="table-wrap"><table class="escala-table">`;
       html += `<thead><tr><th class="col-nome">NOME</th>`;
-      week.forEach(d => {
-        const dow = DIAS[d.date.getDay()];
-        html += `<th class="${d.inMonth ? '' : 'out'}">${dow}<br><small>${fmtDate(d.date)}</small></th>`;
+      semana.forEach(dt => {
+        html += `<th>${DIAS[dt.dow]}<br><small>${fmtDataCurta(dt)}</small></th>`;
       });
       html += `</tr></thead><tbody>`;
 
-      escala.funcionarios.forEach((f, empIdx) => {
+      escala.funcionarios.forEach((f, fIdx) => {
         html += `<tr><td class="col-nome">${escapeHtml(f.nome)}</td>`;
-        week.forEach(d => {
-          if(!d.inMonth){
-            html += `<td class="out"></td>`;
-          } else {
-            const val = escala.assignments[empIdx][d.day-1];
-            html += `<td class="cell ${val === 'T' ? 't' : 'f'}" data-emp="${empIdx}" data-dia="${d.day}">${val}</td>`;
-          }
+        semana.forEach(dt => {
+          const globalIdx = escala.datas.findIndex(x => x.iso === dt.iso);
+          const val = escala.assignments[fIdx][globalIdx];
+          html += `<td class="cell ${val === 'T' ? 't' : 'f'}" data-emp="${fIdx}" data-idx="${globalIdx}">${val}</td>`;
         });
         html += `</tr>`;
       });
 
       html += `<tr class="count-row"><td class="col-nome">TRABALHANDO</td>`;
-      week.forEach(d => {
-        if(!d.inMonth){
-          html += `<td class="out">—</td>`;
-        } else {
-          const c = escala.dailyCounts[d.day-1];
-          const alerta = c < escala.minimo;
-          html += `<td class="count ${alerta ? 'alerta' : ''}" data-count-dia="${d.day}">${c}</td>`;
-        }
+      semana.forEach(dt => {
+        const globalIdx = escala.datas.findIndex(x => x.iso === dt.iso);
+        const c = escala.dailyCounts[globalIdx];
+        const alerta = c < escala.minimo;
+        html += `<td class="count ${alerta ? 'alerta' : ''}" data-count-idx="${globalIdx}">${c}</td>`;
       });
       html += `</tr></tbody></table></div></div>`;
     });
@@ -317,23 +289,26 @@
   function onCellClick(ev){
     const cell = ev.target.closest('.cell');
     if(!cell || !escalaAtual) return;
-    const empIdx = Number(cell.dataset.emp);
-    const dia    = Number(cell.dataset.dia);
+    const fIdx = Number(cell.dataset.emp);
+    const idx = Number(cell.dataset.idx);
 
-    const atual = escalaAtual.assignments[empIdx][dia-1];
-    const novo  = atual === 'T' ? 'F' : 'T';
-    escalaAtual.assignments[empIdx][dia-1] = novo;
+    const atual = escalaAtual.assignments[fIdx][idx];
+    const novo = atual === 'T' ? 'F' : 'T';
+    escalaAtual.assignments[fIdx][idx] = novo;
 
     let c = 0;
     for(let i = 0; i < escalaAtual.funcionarios.length; i++){
-      if(escalaAtual.assignments[i][dia-1] === 'T') c++;
+      if(escalaAtual.assignments[i][idx] === 'T') c++;
     }
-    escalaAtual.dailyCounts[dia-1] = c;
+    escalaAtual.dailyCounts[idx] = c;
+
+    escalaAtual.diasAbaixoMinimo = escalaAtual.dailyCounts.filter(x => x < escalaAtual.minimo).length;
+    escalaAtual.atendeMinimo = escalaAtual.diasAbaixoMinimo === 0;
 
     cell.textContent = novo;
     cell.className = 'cell ' + (novo === 'T' ? 't' : 'f');
 
-    const countCell = $('escala-tabela').querySelector(`[data-count-dia="${dia}"]`);
+    const countCell = $('escala-tabela').querySelector(`[data-count-idx="${idx}"]`);
     if(countCell){
       countCell.textContent = c;
       countCell.className = 'count' + (c < escalaAtual.minimo ? ' alerta' : '');
@@ -372,11 +347,12 @@
     box.innerHTML = arr.map(e => {
       const d = new Date(e.createdAt);
       const sub = `Gerada em ${d.toLocaleString('pt-BR')} — ${e.funcionarios.length} funcionário(s) — ` +
-                  `padrão ${e.padrao === 'consecutivas' ? 'consecutivas' : 'alternadas'}`;
+                  `padrão ${e.padrao === 'consecutivas' ? 'consecutivas' : 'alternadas'}` +
+                  (e.domingoFixo ? ' — folga fixa domingo' : '');
       return `
         <div class="hist-item" data-id="${e.id}">
           <div class="hi-main">
-            <div class="hi-title">${MESES[e.mes-1]} / ${e.ano}</div>
+            <div class="hi-title">${fmtDataBR(e.inicio)} a ${fmtDataBR(e.fim)}</div>
             <div class="hi-sub">${sub}</div>
           </div>
           <span class="hi-status ${e.status}">${e.status}</span>
@@ -417,7 +393,8 @@
      DIMENSIONAMENTO
      ============================================================ */
   function bindDimensionamento(){
-    $('btn-dimensionar').addEventListener('click', executarDimensionamento);
+    const btn = $('btn-dimensionar');
+    if(btn) btn.addEventListener('click', executarDimensionamento);
   }
 
   function executarDimensionamento(){
@@ -439,7 +416,8 @@
       funcionarios,
       minimo: cfg.minimo,
       padrao: cfg.padrao,
-      inicio: cfg.inicio
+      inicio: cfg.inicio,
+      domingoFixo: cfg.domingoFixo
     });
     dimensionamentoAtual = res;
     renderDimensionamentoResultado(res);
@@ -530,10 +508,7 @@
     const list = Storage.getFuncionarios();
     for(let i = 1; i <= qtd; i++){
       const num = String(i).padStart(2, '0');
-      list.push({
-        id: uid('f'),
-        nome: `Novo funcionário ${num}`
-      });
+      list.push({ id: uid('f'), nome: `Novo funcionário ${num}` });
     }
     Storage.setFuncionarios(list);
     renderFuncionarios();
@@ -547,78 +522,49 @@
   }
 
   /* ============================================================
-     AJUDA (?) — popover discreto
+     AJUDA (?)
      ============================================================ */
   let helpPopover = null;
   let helpOwner = null;
-
   function toggleHelpPopover(btn){
-    if(helpOwner === btn && helpPopover){
-      closeHelpPopover();
-      return;
-    }
+    if(helpOwner === btn && helpPopover){ closeHelpPopover(); return; }
     closeHelpPopover();
-
     let text = btn.dataset.helpText || '';
     if(btn.dataset.help){
       const el = document.getElementById(btn.dataset.help);
-      if(el){
-        text = (el.textContent || el.innerText || '').trim();
-      }
+      if(el) text = (el.textContent || el.innerText || '').trim();
     }
     if(!text) return;
-
     const pop = document.createElement('div');
     pop.className = 'help-popover';
     pop.textContent = text;
     document.body.appendChild(pop);
-
     const rect = btn.getBoundingClientRect();
     const popRect = pop.getBoundingClientRect();
-
-    let top = rect.bottom + 8;
-    let left = rect.left;
-
-    if(left + popRect.width > window.innerWidth - 12){
-      left = window.innerWidth - popRect.width - 12;
-    }
+    let top = rect.bottom + 8, left = rect.left;
+    if(left + popRect.width > window.innerWidth - 12) left = window.innerWidth - popRect.width - 12;
     if(left < 12) left = 12;
-
     if(top + popRect.height > window.innerHeight - 12){
       top = rect.top - popRect.height - 8;
       if(top < 12) top = 12;
     }
-
     pop.style.top = Math.round(top) + 'px';
     pop.style.left = Math.round(left) + 'px';
-
     helpPopover = pop;
     helpOwner = btn;
   }
-
   function closeHelpPopover(){
     if(helpPopover) helpPopover.remove();
-    helpPopover = null;
-    helpOwner = null;
+    helpPopover = null; helpOwner = null;
   }
-
   function bindHelpButtons(){
     document.addEventListener('click', (ev) => {
       const btn = ev.target.closest('.help-btn');
-      if(btn){
-        ev.preventDefault();
-        ev.stopPropagation();
-        toggleHelpPopover(btn);
-        return;
-      }
-      if(helpPopover && !ev.target.closest('.help-popover')){
-        closeHelpPopover();
-      }
+      if(btn){ ev.preventDefault(); ev.stopPropagation(); toggleHelpPopover(btn); return; }
+      if(helpPopover && !ev.target.closest('.help-popover')) closeHelpPopover();
     });
     document.addEventListener('keydown', (ev) => {
-      if(ev.key === 'Escape' && helpPopover){
-        closeHelpPopover();
-      }
+      if(ev.key === 'Escape' && helpPopover) closeHelpPopover();
     });
     window.addEventListener('resize', closeHelpPopover);
     window.addEventListener('scroll', closeHelpPopover, true);
@@ -635,20 +581,8 @@
     const p = modo === 'preview' ? 'pv-' : 'print-';
 
     const emp = Storage.getEmpresa();
-    const diasNoMes = new Date(escala.ano, escala.mes, 0).getDate();
-
-    const firstDate = new Date(escala.ano, escala.mes-1, 1);
-    const mondayOffset = (firstDate.getDay() + 6) % 7;
-    const firstMondayDay = 1 - mondayOffset;
-    const weekOfDay = d => Math.floor((d - firstMondayDay) / 7) + 1;
-
-    const groups = [];
-    let cur = null;
-    for(let d = 1; d <= diasNoMes; d++){
-      const w = weekOfDay(d);
-      if(w !== cur){ groups.push({ week: w, count: 1 }); cur = w; }
-      else groups[groups.length-1].count++;
-    }
+    const datas = escala.datas;
+    const semanas = agruparSemanas(datas);
 
     const tableClass = modo === 'preview' ? 'pv-table' : 'print-table';
     const hdrClass   = p + 'header';
@@ -670,35 +604,34 @@
         </div>
         <div class="ph-title">
           <h2>QUADRO DE ESCALA</h2>
-          <p>${MESES[escala.mes-1]} de ${escala.ano} REGIME 5x2</p>
+          <p>Período: ${fmtDataBR(escala.inicio)} a ${fmtDataBR(escala.fim)} — REGIME 5x2</p>
         </div>
       </div>`;
     }
 
     html += `<table class="${tableClass}"><thead>`;
     html += `<tr><th rowspan="2" class="pn">NOME</th>`;
-    groups.forEach(g => {
-      html += `<th colspan="${g.count}" class="pw">Semana ${g.week}</th>`;
+    semanas.forEach((sem, i) => {
+      html += `<th colspan="${sem.length}" class="pw">Semana ${i+1}</th>`;
     });
     html += `</tr><tr>`;
-    for(let d = 1; d <= diasNoMes; d++){
-      const dow = DIAS[new Date(escala.ano, escala.mes-1, d).getDay()];
-      html += `<th class="pd">${d}<br><small>${dow}</small></th>`;
-    }
+    datas.forEach(dt => {
+      html += `<th class="pd">${pad2(dt.dia)}/${pad2(dt.mes)}<br><small>${DIAS[dt.dow]}</small></th>`;
+    });
     html += `</tr></thead><tbody>`;
 
-    escala.funcionarios.forEach((f, empIdx) => {
+    escala.funcionarios.forEach((f, fIdx) => {
       html += `<tr><td class="pn">${escapeHtml(f.nome)}</td>`;
-      for(let d = 1; d <= diasNoMes; d++){
-        const val = escala.assignments[empIdx][d-1];
+      for(let i = 0; i < datas.length; i++){
+        const val = escala.assignments[fIdx][i];
         html += `<td class="pc ${val === 'T' ? 't' : 'f'}">${val}</td>`;
       }
       html += `</tr>`;
     });
 
     html += `<tr class="count-row"><td class="pn">TRABALHANDO</td>`;
-    for(let d = 1; d <= diasNoMes; d++){
-      const c = escala.dailyCounts[d-1];
+    for(let i = 0; i < datas.length; i++){
+      const c = escala.dailyCounts[i];
       const alerta = c < escala.minimo;
       html += `<td class="pc count ${alerta ? 'alerta' : ''}">${c}</td>`;
     }
@@ -713,7 +646,6 @@
         <p><strong>DECLARAÇÃO DE CIÊNCIA</strong></p>
         <p>Declaro ter ciência da escala de trabalho acima, comprometendo-me a cumpri-la.</p>
       </div>`;
-
       html += `<div class="${sigsClass}">`;
       escala.funcionarios.forEach(f => {
         html += `<div class="${sigItemC}">
@@ -731,14 +663,10 @@
     return html;
   }
 
-  /* ---------- PRÉ-VISUALIZAÇÃO ---------- */
   let printPendente = null;
 
   function abrirPreview(opts){
-    if(!escalaAtual){
-      alert('Gere ou abra uma escala antes de imprimir.');
-      return;
-    }
+    if(!escalaAtual){ alert('Gere ou abra uma escala antes de imprimir.'); return; }
     printPendente = { escala: escalaAtual, opts };
     const html = buildPrintHTML(escalaAtual, Object.assign({}, opts, { classe: 'preview' }));
     const box = $('print-preview');
@@ -747,7 +675,7 @@
     if(opts && opts.pdf){
       const note = document.createElement('div');
       note.className = 'preview-note';
-      note.textContent = 'Para salvar em PDF, clique em “Imprimir agora” e escolha “Salvar como PDF” (ou “Microsoft Print to PDF”) como destino da impressão.';
+      note.textContent = 'Para salvar em PDF, clique em "Imprimir agora" e escolha "Salvar como PDF" como destino.';
       box.insertBefore(note, box.firstChild);
       $('modal-title').textContent = 'EXPORTAR PDF';
     } else {
@@ -771,33 +699,22 @@
     area.innerHTML = buildPrintHTML(escala, opts);
     area.offsetHeight;
     fecharPreview();
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        window.print();
-      });
-    });
+    requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
   }
 
-  function imprimirEscala(){
-    abrirPreview({ assinaturas: false, cabecalho: true });
-  }
-  function imprimirCompleto(){
-    abrirPreview({ assinaturas: true, cabecalho: true });
-  }
+  function imprimirEscala(){ abrirPreview({ assinaturas: false, cabecalho: true }); }
+  function imprimirCompleto(){ abrirPreview({ assinaturas: true, cabecalho: true }); }
 
-  /* ---------- EXCEL (.xls) ---------- */
+  /* ---------- EXCEL ---------- */
   function exportarExcel(){
-    if(!escalaAtual){
-      alert('Gere ou abra uma escala antes de exportar.');
-      return;
-    }
+    if(!escalaAtual){ alert('Gere ou abra uma escala antes de exportar.'); return; }
     const emp = Storage.getEmpresa();
-    const diasNoMes = new Date(escalaAtual.ano, escalaAtual.mes, 0).getDate();
+    const datas = escalaAtual.datas;
+    const N = datas.length;
 
     let html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
                'xmlns:x="urn:schemas-microsoft-com:office:excel">' +
-               '<head><meta charset="UTF-8">' +
-               '<style>' +
+               '<head><meta charset="UTF-8"><style>' +
                'table{border-collapse:collapse}' +
                'td,th{border:1px solid #999;font-family:Arial;font-size:10pt;text-align:center;padding:2px}' +
                '.l{text-align:left}' +
@@ -808,64 +725,52 @@
                '</style></head><body>';
 
     html += '<table>';
-    html += `<tr><td class="l" colspan="${diasNoMes + 1}"><b>${escapeHtml(emp.nome || 'Empresa')}</b></td></tr>`;
-    html += `<tr><td class="l" colspan="${diasNoMes + 1}">CNPJ: ${escapeHtml(emp.cnpj || '—')}</td></tr>`;
-    html += `<tr><td class="l" colspan="${diasNoMes + 1}"><b>QUADRO DE ESCALA — ${MESES[escalaAtual.mes - 1]} de ${escalaAtual.ano} — REGIME 5x2</b></td></tr>`;
+    html += `<tr><td class="l" colspan="${N + 1}"><b>${escapeHtml(emp.nome || 'Empresa')}</b></td></tr>`;
+    html += `<tr><td class="l" colspan="${N + 1}">CNPJ: ${escapeHtml(emp.cnpj || '—')}</td></tr>`;
+    html += `<tr><td class="l" colspan="${N + 1}"><b>QUADRO DE ESCALA — ${fmtDataBR(escalaAtual.inicio)} a ${fmtDataBR(escalaAtual.fim)} — REGIME 5x2</b></td></tr>`;
     html += '<tr><td></td></tr>';
 
-    // Dias
     html += '<tr><th class="l">NOME</th>';
-    for(let d = 1; d <= diasNoMes; d++) html += `<th>${pad2(d)}</th>`;
+    datas.forEach(dt => html += `<th>${pad2(dt.dia)}/${pad2(dt.mes)}</th>`);
     html += '</tr>';
 
-    // Dia da semana
-    html += '<tr><th class="l">DIA DA SEMANA</th>';
-    for(let d = 1; d <= diasNoMes; d++){
-      html += `<th>${DIAS[new Date(escalaAtual.ano, escalaAtual.mes - 1, d).getDay()]}</th>`;
-    }
+    html += '<tr><th class="l">DIA</th>';
+    datas.forEach(dt => html += `<th>${DIAS[dt.dow]}</th>`);
     html += '</tr>';
 
-    // Funcionários
-    escalaAtual.funcionarios.forEach((f, empIdx) => {
+    escalaAtual.funcionarios.forEach((f, fIdx) => {
       html += `<tr><td class="l">${escapeHtml(f.nome)}</td>`;
-      for(let d = 1; d <= diasNoMes; d++){
-        const v = escalaAtual.assignments[empIdx][d - 1];
+      for(let i = 0; i < N; i++){
+        const v = escalaAtual.assignments[fIdx][i];
         html += `<td class="${v === 'T' ? 't' : 'f'}">${v}</td>`;
       }
       html += '</tr>';
     });
 
-    // Contagem
     html += '<tr><td class="l cnt">TRABALHANDO</td>';
-    for(let d = 1; d <= diasNoMes; d++){
-      const c = escalaAtual.dailyCounts[d - 1];
+    for(let i = 0; i < N; i++){
+      const c = escalaAtual.dailyCounts[i];
       html += `<td class="cnt${c < escalaAtual.minimo ? ' alerta' : ''}">${c}</td>`;
     }
-    html += '</tr>';
-
-    html += '</table></body></html>';
+    html += '</tr></table></body></html>';
 
     baixarArquivo('\uFEFF' + html,
-      `escala-${escalaAtual.ano}-${pad2(escalaAtual.mes)}.xls`,
+      `escala-${escalaAtual.inicio}_a_${escalaAtual.fim}.xls`,
       'application/vnd.ms-excel;charset=utf-8');
   }
 
-  /* ---------- PDF (via impressão) ---------- */
+  /* ---------- PDF ---------- */
   function exportarPDF(){
-    if(!escalaAtual){
-      alert('Gere ou abra uma escala antes de exportar.');
-      return;
-    }
+    if(!escalaAtual){ alert('Gere ou abra uma escala antes de exportar.'); return; }
     abrirPreview({ assinaturas: true, cabecalho: true, pdf: true });
   }
 
-  /* ---------- JSON BACKUP ---------- */
+  /* ---------- BACKUP ---------- */
   function exportarJSON(){
     const backup = Storage.exportBackup();
     const json = JSON.stringify(backup, null, 2);
     baixarArquivo(json, `vertec-escala-backup-${Date.now()}.json`, 'application/json');
   }
-
   function importarJSON(file){
     const reader = new FileReader();
     reader.onload = () => {
@@ -881,7 +786,6 @@
     };
     reader.readAsText(file);
   }
-
   function baixarArquivo(conteudo, nome, mime){
     const blob = new Blob([conteudo], { type: mime });
     const url = URL.createObjectURL(blob);
@@ -897,43 +801,26 @@
     $('empresa-nome').value = '';
     $('empresa-cnpj').value = '';
     $('empresa-msg').textContent = ''; $('empresa-msg').className = 'msg';
-
     $('func-nome').value = '';
     $('func-msg').textContent = ''; $('func-msg').className = 'msg';
     $('func-list').innerHTML = '';
-
     $('config-msg').textContent = ''; $('config-msg').className = 'msg';
-
     $('escala-msg').textContent = ''; $('escala-msg').className = 'msg';
     $('escala-info').innerHTML = '';
     $('escala-tabela').innerHTML = '';
-
     $('dimensionamento-msg').textContent = ''; $('dimensionamento-msg').className = 'msg';
     $('dimensionamento-resultado').innerHTML = '';
-
     $('historico-list').innerHTML = '';
-
     fecharPreview();
   }
-
   function resetTudo(){
     if(!confirm('Isso apagará empresa, funcionários, configurações e todo o histórico de escalas. Continuar?')) return;
-
-    // 1) apaga tudo do armazenamento local
     Storage.resetAll();
     try { localStorage.clear(); } catch(e){}
-
-    // 2) zera estado em memória
     escalaAtual = null;
     dimensionamentoAtual = null;
-
-    // 3) zera a interface
     limparDOMCompleto();
-
-    // 4) marca para mostrar o aviso depois de recarregar
     try { sessionStorage.setItem('vertec_reset_ok', '1'); } catch(e){}
-
-    // 5) recarrega a página: garante que NADA reste em memória/DOM
     location.reload();
   }
 
@@ -947,16 +834,10 @@
     const curId = Storage.getCurrentId();
     if(curId){
       const esc = Storage.getEscalas().find(e => e.id === curId);
-      if(esc){
-        escalaAtual = esc;
-        renderEscala();
-      } else {
-        escalaAtual = null;
-        renderEscala();
-      }
+      if(esc){ escalaAtual = esc; renderEscala(); }
+      else { escalaAtual = null; renderEscala(); }
     } else {
-      escalaAtual = null;
-      renderEscala();
+      escalaAtual = null; renderEscala();
     }
     atualizarHintConfig();
   }
@@ -976,7 +857,6 @@
       ev.target.value = '';
     });
     $('btn-reset').addEventListener('click', resetTudo);
-
     $('modal-close').addEventListener('click', fecharPreview);
     $('modal-cancel').addEventListener('click', fecharPreview);
     $('modal-print-confirm').addEventListener('click', confirmarImpressao);
@@ -988,16 +868,11 @@
       if((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'p'){
         ev.preventDefault();
         if(escalaAtual){
-          if(!$('print-modal').hidden){
-            confirmarImpressao();
-          } else {
-            imprimirEscala();
-          }
+          if(!$('print-modal').hidden) confirmarImpressao();
+          else imprimirEscala();
         }
       }
-      if(ev.key === 'Escape' && !$('print-modal').hidden){
-        fecharPreview();
-      }
+      if(ev.key === 'Escape' && !$('print-modal').hidden) fecharPreview();
     });
   }
 
@@ -1009,7 +884,6 @@
     bindGlobais();
     bindHelpButtons();
     bootUI();
-
     try {
       if(sessionStorage.getItem('vertec_reset_ok')){
         sessionStorage.removeItem('vertec_reset_ok');
